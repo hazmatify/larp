@@ -203,7 +203,7 @@
         "menu.choice.ultra": "ultra",
         "menu.choice.ultra_performance": "ultra desempenho",
         "menu.choice.ultra_quality": "ultra qualidade",
-        "menu.default.dlss_or_fsr": "DLSS quando a placa é compatível; caso contrário, FSR",
+        "menu.default.frame_generation_30": "2x a 30 FPS",
         "menu.effect.env": "Definido por {0}={1} no ambiente; o valor do arquivo não é usado.",
         "menu.effect.now": "Passa a valer imediatamente.",
         "menu.effect.reset": "Passa a valer imediatamente: o jogo recria os recursos do renderizador.",
@@ -491,6 +491,7 @@
         "status.sharpen_title_unsupported": "O upscaler próprio do jogo não tem nitidez aplicada.",
         "status.taken_next_start": "Aplicado na próxima inicialização.",
         "status.texture_drop_inactive": "sem efeito: a escolha de banda do jogo não é a da camada nesta build",
+        "status.title_upscaler_answers": "O upscaler do jogo assume.",
         "status.upscaler_missing": "{0} ausente: {1}.",
         "status.waits_frame_reset": "Aguardando a reinicialização de quadros do jogo."
     }

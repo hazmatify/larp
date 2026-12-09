@@ -73,15 +73,15 @@ impl Target {
     pub const fn layer_default(self) -> Option<&'static str> {
         match self {
             Target::Field { .. } | Target::OutputSize { .. } => None,
-            Target::Upscaler => Some("DLSS where the card has it, else FSR"),
+            Target::Upscaler => Some("FSR"),
             Target::UpscalerScale => Some("performance"),
             Target::Sharpening => Some("off"),
             Target::Exposure => Some("0.0 EV"),
             Target::HudPlacement => Some("centered"),
             Target::HudScale => Some("100%"),
             Target::Reflex => Some("on"),
-            Target::FrameGeneration => Some("off"),
-            Target::FrameGenerator => Some("DLSS where the card has it, else FSR"),
+            Target::FrameGeneration => Some("2x at 30 FPS"),
+            Target::FrameGenerator => Some("FSR / MVFG"),
             Target::TextureDetail => Some("full"),
             Target::NvapiCvv => Some("off"),
             Target::Language => Some("auto"),
@@ -311,7 +311,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "upscaler",
         page: Page::Picture,
         label: "Upscaler",
-        about: "What upscales the picture: NVIDIA DLSS, AMD FSR (FSR 4 on the AMD cards that have it, else FSR 3.1) or DittoSR (its folder dittosr beside larp.exe, or LARP_DITTOSR_PATH), in place of the title's own, which renders at two thirds of the output size (off).",
+        about: "What upscales the picture: AMD FSR (FSR 4 on the AMD cards that have it, else FSR 3.1), NVIDIA DLSS or DittoSR (its folder dittosr beside larp.exe, or LARP_DITTOSR_PATH), in place of the title's own, which renders at two thirds of the output size (off). At default, FSR where it is there, else the title's own; an explicit DLSS, FSR or DittoSR is kept.",
         target: Target::Upscaler,
         choices: &[c("off", 0.0), c("dlss", 1.0), c("fsr", 2.0), c("dittosr", 3.0)],
         when: When::Reset,
@@ -404,7 +404,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "frame_generation",
         page: Page::Picture,
         label: "Frame generation",
-        about: "Pictures generated between the title's frames: one to five to each (2x to 6x; FSR and DittoSR make one). Needs DLSS, FSR or DittoSR upscaling.",
+        about: "Pictures generated between the title's frames: one to five to each (2x to 6x; FSR and DittoSR make one). At default, one is generated only while the title's frame interval is a 30 FPS cap (29.97 included); off at 40 or 60. Needs DLSS, FSR or DittoSR upscaling.",
         target: Target::FrameGeneration,
         choices: &[c("off", 0.0), c("2x", 1.0), c("3x", 2.0), c("4x", 3.0), c("5x", 4.0), c("6x", 5.0)],
         when: When::Now,
@@ -414,7 +414,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "frame_generator",
         page: Page::Picture,
         label: "Frame generator",
-        about: "What generates the pictures between the title's frames: NVIDIA DLSS frame generation, AMD FSR's, MVFG, the layer's own (any card, up to 6x), or DittoSR's (its ini's frame_gen=1). Each works with each upscaler.",
+        about: "What generates the pictures between the title's frames: AMD FSR's, MVFG, the layer's own (any card, up to 6x), NVIDIA DLSS frame generation, or DittoSR's (its ini's frame_gen=1). At default, FSR where it can, else MVFG; an explicit DLSS, FSR, MVFG or DittoSR is kept. Each works with each upscaler.",
         target: Target::FrameGenerator,
         choices: &[c("dlss", 1.0), c("fsr", 2.0), c("mvfg", 3.0), c("ditto", 4.0)],
         when: When::Now,
@@ -665,5 +665,14 @@ mod renamed_tests {
             let tail = tail.trim_matches('_');
             assert_eq!(s.key, format!("texture_distance_{tail}"), "{}", s.label);
         }
+    }
+
+    #[test]
+    fn the_layer_defaults_are_fsr_and_2x_at_a_30_fps_cap() {
+        use super::Target;
+        assert_eq!(Target::Upscaler.layer_default(), Some("FSR"));
+        assert_eq!(Target::FrameGeneration.layer_default(), Some("2x at 30 FPS"));
+        assert_eq!(Target::FrameGenerator.layer_default(), Some("FSR / MVFG"));
+        assert_eq!(Target::UpscalerScale.layer_default(), Some("performance"));
     }
 }

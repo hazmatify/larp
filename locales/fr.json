@@ -207,7 +207,7 @@
         "menu.choice.ultra": "ultra",
         "menu.choice.ultra_performance": "ultra performance",
         "menu.choice.ultra_quality": "ultra qualité",
-        "menu.default.dlss_or_fsr": "DLSS si supporté, sinon FSR",
+        "menu.default.frame_generation_30": "2x à 30 FPS",
         "menu.effect.env": "Fixé par {0}={1} dans l'environnement ; la valeur du fichier est ignorée.",
         "menu.effect.now": "Prend effet immédiatement.",
         "menu.effect.reset": "Prend effet immédiatement : le titre recrée les ressources du moteur de rendu.",
@@ -495,6 +495,7 @@
         "status.sharpen_title_unsupported": "L'upscaler du titre n'est pas affiné.",
         "status.taken_next_start": "Pris en compte au prochain démarrage.",
         "status.texture_drop_inactive": "inactif : choix de bande du titre non remplacé dans cette version",
+        "status.title_upscaler_answers": "L'upscaler du jeu prend le relais.",
         "status.upscaler_missing": "{0} indisponible : {1}.",
         "status.waits_frame_reset": "En attente de réinitialisation d'image du titre."
     }

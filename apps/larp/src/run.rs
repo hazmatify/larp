@@ -43,6 +43,12 @@ pub fn run(
         keep_env.as_deref(),
         keep.as_deref(),
     ));
+    let drawn = larp_hle::settings::layer_value(&settings, "preload_drawn_only");
+    let drawn_env = std::env::var_os("LARP_PRELOAD_DRAWN_ONLY");
+    larp_hle::modules::d3d12x::configure_drawn_pipeline_prewarm(preload_drawn_only(
+        drawn_env.as_deref(),
+        drawn.as_deref(),
+    ));
     let images = cfg.cache_subdir("images")?;
     larp_hle::modules::d3d12x::use_shader_cache(cfg.cache_subdir("shaders")?, pipelines_dir(&cfg, &settings)?);
     // Our replacement shaders, before the title starts.
@@ -353,10 +359,63 @@ fn keep_graphics_pipelines(env: Option<&std::ffi::OsStr>, setting: Option<&str>)
     }
 }
 
+/// Whether a normal launch queues only drawn/known pipelines: on by default,
+/// off with `preload_drawn_only = off` in `[layer]`. `LARP_PRELOAD_DRAWN_ONLY`
+/// when set wins over the file; the variable is read trimmed, as
+/// `LARP_KEEP_GRAPHICS_PIPELINES` is. A malformed variable is said once and
+/// leaves the file's valid value in force; a malformed file value is said
+/// once and leaves the default (on).
+fn preload_drawn_only(env: Option<&std::ffi::OsStr>, setting: Option<&str>) -> bool {
+    if let Some(value) = env {
+        match value.to_str().map(str::trim) {
+            Some("1") => return true,
+            Some("0") => return false,
+            _ => tracing::warn!(
+                value = ?value,
+                "LARP_PRELOAD_DRAWN_ONLY: not 0 or 1, the settings file decides"
+            ),
+        }
+    }
+    match setting {
+        None | Some("default") | Some("on") => true,
+        Some("off") => false,
+        Some(other) => {
+            tracing::warn!(
+                value = other,
+                "settings: preload_drawn_only is not default, on or off; drawn-only prewarm stays on"
+            );
+            true
+        }
+    }
+}
+
 #[cfg(test)]
 mod pipeline_residency_tests {
-    use super::keep_graphics_pipelines;
+    use super::{keep_graphics_pipelines, preload_drawn_only};
     use std::ffi::OsStr;
+
+    #[test]
+    fn drawn_only_prewarm_is_on_by_default_and_the_environment_wins() {
+        assert!(preload_drawn_only(None, None));
+        assert!(preload_drawn_only(None, Some("default")));
+        assert!(preload_drawn_only(None, Some("on")));
+        assert!(!preload_drawn_only(None, Some("off")));
+        assert!(preload_drawn_only(Some(OsStr::new("1")), Some("off")));
+        assert!(!preload_drawn_only(Some(OsStr::new("0")), Some("on")));
+    }
+
+    #[test]
+    fn drawn_only_prewarm_reads_the_environment_trimmed_and_keeps_a_valid_setting_on_bad_input() {
+        // cmd's `set NAME=1 && larp ...` keeps the space before `&&`.
+        assert!(preload_drawn_only(Some(OsStr::new(" 1\t")), Some("off")));
+        assert!(!preload_drawn_only(Some(OsStr::new("0 ")), Some("on")));
+        // A malformed variable is not a value: the file's valid one stands.
+        assert!(!preload_drawn_only(Some(OsStr::new("true")), Some("off")));
+        assert!(preload_drawn_only(Some(OsStr::new("")), Some("on")));
+        assert!(preload_drawn_only(Some(OsStr::new("11")), None));
+        // A malformed file value leaves the default, on.
+        assert!(preload_drawn_only(None, Some("enabled")));
+    }
 
     #[test]
     fn residency_is_opt_in_and_environment_overrides_the_settings_file() {

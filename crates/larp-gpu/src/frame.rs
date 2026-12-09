@@ -11,7 +11,7 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::object::{HRESULT, S_FALSE, S_OK, This};
@@ -24,6 +24,25 @@ const ORIGIN: u32 = 0;
 /// frame early).
 const TOKEN_ON_TIMEOUT: u32 = 2;
 const SIXTIETH: Duration = Duration::from_micros(16_667);
+
+/// A 30 FPS cap's interval in microseconds, rounded: 30.00 and 29.97 (the
+/// title's own variants) lie in this narrow range, 40 and 60 do not.
+const THIRTY_FPS_MIN_US: u32 = 33_000;
+const THIRTY_FPS_MAX_US: u32 = 33_700;
+
+/// Whether the title's configured interval is a 30 FPS cap: set when its
+/// clock is configured, and false until then (unknown cadence is off).
+static AT_30_FPS_CAP: AtomicBool = AtomicBool::new(false);
+
+fn is_30_fps_cap(micros: u32) -> bool {
+    (THIRTY_FPS_MIN_US..=THIRTY_FPS_MAX_US).contains(&micros)
+}
+
+/// Whether the title's last configured frame interval is a 30 FPS cap
+/// (29.97 included): what the default frame generation asks 2x at.
+pub(crate) fn at_30_fps_cap() -> bool {
+    AT_30_FPS_CAP.load(Ordering::Relaxed)
+}
 
 struct Clock {
     start: Instant,
@@ -54,6 +73,9 @@ pub(crate) extern "system" fn set_interval(
         us => Duration::from_micros(u64::from(us)),
     };
     tracing::info!(?interval, "frame interval: asked by the title");
+    // A 30 FPS cap (29.97 included) is where the default frame generation
+    // asks 2x; any other interval, and no interval yet, is off for it.
+    AT_30_FPS_CAP.store(is_30_fps_cap(length), Ordering::Relaxed);
     // A new interval starts from now, after the last tick handed out.
     let first = LAST
         .iter()
@@ -202,4 +224,26 @@ pub(crate) extern "system" fn statistics(
         unsafe { count.write(0) };
     }
     S_OK
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{at_30_fps_cap, is_30_fps_cap};
+
+    #[test]
+    fn only_a_thirty_fps_cap_rounds_into_the_range() {
+        // 30.00 (1_000_000 / 30) and 29.97 (1_001 / 30 s).
+        for us in [33_000, 33_333, 33_334, 33_367, 33_700] {
+            assert!(is_30_fps_cap(us), "{us} us");
+        }
+        // Unknown/no interval, 40, 60, 120, and just outside the range.
+        for us in [0, 8_333, 16_667, 25_000, 32_999, 33_701, 34_000, 50_000] {
+            assert!(!is_30_fps_cap(us), "{us} us");
+        }
+    }
+
+    #[test]
+    fn an_unknown_cadence_is_off() {
+        assert!(!at_30_fps_cap());
+    }
 }

@@ -203,7 +203,7 @@
         "menu.choice.ultra": "ultra",
         "menu.choice.ultra_performance": "ultra wydajność",
         "menu.choice.ultra_quality": "ultra jakość",
-        "menu.default.dlss_or_fsr": "DLSS, inaczej FSR",
+        "menu.default.frame_generation_30": "2x przy 30 FPS",
         "menu.effect.env": "Ustawione przez {0}={1} w środowisku; wartość z pliku nie jest używana.",
         "menu.effect.now": "Działa natychmiast.",
         "menu.effect.reset": "Działa natychmiast: gra ponownie tworzy zasoby renderera.",
@@ -491,6 +491,7 @@
         "status.sharpen_title_unsupported": "Obraz z własnego skalera gry nie jest wyostrzany.",
         "status.taken_next_start": "Zadziała od następnego uruchomienia.",
         "status.texture_drop_inactive": "nieaktywne: w tej wersji gry wybór pasma tekstur nie jest przejmowany przez warstwę",
+        "status.title_upscaler_answers": "Przełącza się własny skaler gry.",
         "status.upscaler_missing": "{0} niedostępny: {1}.",
         "status.waits_frame_reset": "Oczekuje na reset klatki gry."
     }

@@ -205,7 +205,7 @@
         "menu.choice.ultra": "ultra",
         "menu.choice.ultra_performance": "rendimiento ultra",
         "menu.choice.ultra_quality": "ultra calidad",
-        "menu.default.dlss_or_fsr": "DLSS si hay",
+        "menu.default.frame_generation_30": "2x a 30 FPS",
         "menu.effect.env": "Fijado por {0}={1} en el entorno; no se usa el valor del archivo.",
         "menu.effect.now": "Se aplica al momento.",
         "menu.effect.reset": "Se aplica al momento: el juego vuelve a crear los recursos de su renderizador.",
@@ -493,6 +493,7 @@
         "status.sharpen_title_unsupported": "El escalador del juego no recibe nitidez.",
         "status.taken_next_start": "Se aplica en el próximo inicio.",
         "status.texture_drop_inactive": "sin efecto: la elección de banda del juego no es la de la capa en esta versión",
+        "status.title_upscaler_answers": "El escalador del juego toma el relevo.",
         "status.upscaler_missing": "{0} no está: {1}.",
         "status.waits_frame_reset": "Espera al reinicio de fotograma del juego."
     }

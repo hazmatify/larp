@@ -231,7 +231,13 @@ pub(super) fn default_text() -> String {
          ; Keep warmed graphics pipelines resident in system RAM. Enable only on PCs with 64 GB\n\
          ; or more of installed system RAM and sufficient commit headroom.\n\
          ; Values: default (off), off, on. Takes effect at the next start. LARP_KEEP_GRAPHICS_PIPELINES wins.\n\
-         keep_graphics_pipelines = default\n",
+         keep_graphics_pipelines = default\n\
+         \n\
+         ; Queue only the compute pipelines, the graphics pipelines draws asked for, and their quad\n\
+         ; mask bases from the pipelines of earlier runs. The rest are made when the title creates\n\
+         ; them this run or a draw first uses them; one never used is never made.\n\
+         ; Values: default (on), off, on. Takes effect at the next start. LARP_PRELOAD_DRAWN_ONLY wins.\n\
+         preload_drawn_only = default\n",
     );
     out
 }

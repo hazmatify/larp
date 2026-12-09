@@ -110,11 +110,12 @@ impl Opt {
             Some(i) => display_choice(self.def.target, self.def.choices[i].text),
             None if let Some(ours) = self.def.target.layer_default() => {
                 let default_word = larp_core::i18n::text("menu.value.default");
-                let ours_label = match self.def.target {
-                    Target::Upscaler | Target::FrameGenerator => {
-                        larp_core::i18n::text("menu.default.dlss_or_fsr").to_owned()
-                    }
-                    _ => display_choice(self.def.target, ours),
+                let ours_label = if self.def.target == Target::FrameGeneration {
+                    larp_core::i18n::text("menu.default.frame_generation_30").to_owned()
+                } else {
+                    // FSR and FSR / MVFG are technology names, kept as they
+                    // are in their own languages.
+                    display_choice(self.def.target, ours)
                 };
                 format!("{default_word} ({ours_label})")
             }
@@ -344,7 +345,9 @@ fn ours(target: Target, value: Option<f64>) {
             _ => Mode::On,
         }),
         Target::FrameGeneration => {
-            larp_gpu::dlssfg::ask(value.unwrap_or(0.0) as u32);
+            // Default (no pick): 2x only at a 30 FPS cap; an explicit off or
+            // 2x..6x is the count itself.
+            larp_gpu::dlssfg::ask(value.map(|v| v as u32));
         }
         Target::Upscaler => larp_gpu::dlss::ask_upscaler(value.map(|v| v as u32)),
         Target::UpscalerScale => larp_gpu::dlss::ask_scale(value.unwrap_or(0.5)),
@@ -453,7 +456,8 @@ pub fn menu_value(settings: &Path, key: &str) -> Option<String> {
 
 /// The settings file's keys that are the layer's own and no option of the
 /// menu: `larp run` reads them before the title starts ([`layer_value`]).
-pub const LAYER_KEYS: &[&str] = &["pipeline_cache_dir", "keep_graphics_pipelines"];
+pub const LAYER_KEYS: &[&str] =
+    &["pipeline_cache_dir", "keep_graphics_pipelines", "preload_drawn_only"];
 
 /// The value of one of the layer's own keys ([`LAYER_KEYS`]) in the
 /// settings file at `settings`, as written (its last line); none without
@@ -490,8 +494,10 @@ mod layer_tests {
 
     #[test]
     fn a_layer_key_is_read_as_written_whatever_its_section() {
-        let text = "[picture]\nresolution = default\n\n[layer]\npipeline_cache_dir = D:\\larp cache\\pipelines ; mine\n";
+        let text = "[picture]\nresolution = default\n\n[layer]\npipeline_cache_dir = D:\\larp cache\\pipelines ; mine\n\
+                    preload_drawn_only = off\n";
         assert_eq!(layer_value_in(text, "pipeline_cache_dir").as_deref(), Some(r"D:\larp cache\pipelines"));
+        assert_eq!(layer_value_in(text, "preload_drawn_only").as_deref(), Some("off"));
     }
 
     #[test]
@@ -537,6 +543,38 @@ mod layer_tests {
         assert_eq!(beside_a_code_page_comment.as_deref(), Some(r"D:\cache"));
         assert_eq!(a_code_page_path, None);
         assert_eq!(menu.as_deref(), Some("series-s"));
+    }
+
+    #[test]
+    fn the_frame_generations_default_caption_has_a_catalog_entry() {
+        assert!(
+            larp_core::i18n::lookup("menu.default.frame_generation_30").is_some(),
+            "the F10 default caption falls back to a raw key"
+        );
+        assert!(
+            larp_core::i18n::lookup("status.title_upscaler_answers").is_some(),
+            "the default upscaler's own-path status falls back to a raw key"
+        );
+    }
+
+    #[test]
+    fn the_f10_defaults_name_fsr_and_2x_at_a_30_fps_cap() {
+        use super::{Opt, SETTINGS, Target};
+        let text = |target| {
+            let def = SETTINGS.iter().find(|s| s.target == target).expect("an option");
+            let opt = Opt {
+                def,
+                wanted: None,
+                running: None,
+                queued: None,
+                title: None,
+                env: None,
+            };
+            (opt.text(None), opt.display_text(None))
+        };
+        assert_eq!(text(Target::Upscaler).0, "default (FSR)");
+        assert_eq!(text(Target::FrameGenerator).0, "default (FSR / MVFG)");
+        assert_eq!(text(Target::FrameGeneration), ("default (2x at 30 FPS)".to_owned(), "default (2x at 30 FPS)".to_owned()));
     }
 
     #[test]

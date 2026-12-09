@@ -207,7 +207,7 @@
         "menu.choice.ultra": "超高",
         "menu.choice.ultra_performance": "超级性能",
         "menu.choice.ultra_quality": "超高质量",
-        "menu.default.dlss_or_fsr": "支持则用 DLSS，否则用 FSR",
+        "menu.default.frame_generation_30": "30 FPS 时 2x",
         "menu.effect.env": "由环境变量 {0}={1} 固定，配置文件中的值不生效。",
         "menu.effect.now": "立即生效。",
         "menu.effect.reset": "立即生效：游戏将重建渲染器资源。",
@@ -495,6 +495,7 @@
         "status.sharpen_title_unsupported": "游戏自带超分不支持锐化。",
         "status.taken_next_start": "将在下次启动时生效。",
         "status.texture_drop_inactive": "未生效：当前版本未接管游戏的纹理分级选择",
+        "status.title_upscaler_answers": "改由游戏自带的超分处理。",
         "status.upscaler_missing": "{0} 不可用：{1}。",
         "status.waits_frame_reset": "等待游戏帧重置。"
     }

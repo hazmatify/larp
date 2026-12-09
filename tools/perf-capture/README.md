@@ -65,10 +65,16 @@ no usable CPU, GPU or frame data.
 
 - Use the same route, save/position, time of day, weather, display resolution,
   upscaler, graphics settings and mods for every run being compared.
-- **Disable frame generation** (DLSS FG, FSR FG, MFG/Streamline) in both runs.
-  The `frame ms` plot samples the layer's title-present cadence, not the
-  displayed-frame rate (generated pictures add no sample). FG still changes
-  workload and pacing, so keep it off for a comparable baseline.
+- **Force frame generation off in both runs:** set
+  `LARP_FRAME_GENERATION=off` (or `frame_generation = off` in `settings.ini`) on
+  each direct launch. The built-in default now asks for 2x only while the
+  title's configured interval is a 30 FPS cap, so an unset value is not a
+  comparable baseline. The `frame ms` plot samples the layer's title-present
+  cadence, not the displayed-frame rate (generated pictures add no sample). FG
+  still changes workload and pacing, so keep it off. Frame generation does not
+  lower the render workload: keep the upscaler and scale identical on both
+  sides, and remember that DLSS/FSR Performance is the actual render-workload
+  lever. An explicit `native` upscaler scale stays picked.
 - Let the world settle: avoid menus, loading screens, the initial shader
   compilation and the first seconds after a teleport.
 - Capture the same scene for the same duration. The report keeps the observed
@@ -107,16 +113,21 @@ parent shell would not reach `larp.exe` through them.
 - **Drawn-only listing A/B:** start each run from equivalent cache state
   (restore the same test-cache snapshot to the same path: the warm manifest's
   identity includes the path), with the same gameplay settings and the same
-  direct `larp.exe run ... --console series-s` command: once with
-  `LARP_PRELOAD_DRAWN_ONLY=1` and once without. Compare the time to
+  direct `larp.exe run ... --console series-s` command. The built-in default is
+  on, so make both arms explicit: `LARP_PRELOAD_DRAWN_ONLY=0` (control: queue
+  every listed pipeline) and `LARP_PRELOAD_DRAWN_ONLY=1` (drawn-only). An unset
+  variable is the `1` arm, not a control; the persistent opt-out is
+  `preload_drawn_only = off` under `[layer]` in `settings.ini`. Keep the rest of
+  the comparison constant, including `LARP_FRAME_GENERATION=off` and the same
+  upscaler and scale. Compare the time to
   `pipelines: every queued one is made, the title gets its input`, the
   `pipelines: those of the title's creations in earlier runs are queued` line
   (`queued`, `deferred_graphics`, `ms`), and first-drive p99 / worst hitch after
   input. A deferred pipeline is made when the title creates it (possibly sooner)
   or first draws with it; one never used is never made. No registry or driver
-  tweaks. The switch is ignored when `LARP_PRELOAD=1` preloads all. Keep it
-  opt-in unless both NVIDIA and AMD A/Bs show a shorter hold with no first-drive
-  p99/hitch or fidelity regression.
+  tweaks. The switch is ignored when `LARP_PRELOAD=1` preloads all. Judge the
+  change by a shorter hold with no first-drive p99/hitch or fidelity regression,
+  on both NVIDIA and AMD.
 
 The CPU report keeps the compile causes distinct: `shader translation`,
 `pipeline: create` (driver create), `pipeline: load` (driver blob load),

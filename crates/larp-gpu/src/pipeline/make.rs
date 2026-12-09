@@ -9,11 +9,12 @@
 //! (one run: 1,050 first uses in 19 minutes of driving, 809 made by
 //! title threads).
 //!
-//! `LARP_PRELOAD_DRAWN_ONLY=1` (opt-in, normal launches only) queues of
-//! that list only the compute pipelines, those a draw asked for, and the
-//! bases of quad mask variants a draw asked for: the rest are made if the
-//! title creates or first draws with them, and one never used is never
-//! made ([`listed`]).
+//! Drawn-only listing (on by default for normal launches; off with
+//! `preload_drawn_only = off` in `[layer]` or `LARP_PRELOAD_DRAWN_ONLY=0`)
+//! queues of that list only the compute pipelines, those a draw asked for,
+//! and the bases of quad mask variants a draw asked for: the rest are made
+//! if the title creates or first draws with them, and one never used is
+//! never made ([`listed`]).
 //!
 //! A draw or dispatch whose pipeline is still not made (a first run has no
 //! list, and the title creates its second batch 23 s before its world)
@@ -416,6 +417,11 @@ pub(crate) fn missing(p: &Pending) -> Option<String> {
 
 static KEEP_GRAPHICS_PIPELINES: OnceLock<bool> = OnceLock::new();
 
+/// Drawn-only listing ([`listed`]): on unless `apps/larp` configured it
+/// off from `preload_drawn_only`/`LARP_PRELOAD_DRAWN_ONLY`. A launch that
+/// never configures it (a test, another host) gets the default.
+static DRAWN_ONLY_ENABLED: OnceLock<bool> = OnceLock::new();
+
 // The resident gameplay run reached about 65 GiB of process private commit.
 // Warn about comparable workloads at startup without imposing a hard limit.
 const STARTUP_COMMIT_HEADROOM_BYTES: u64 = 64 << 30;
@@ -592,6 +598,16 @@ pub fn configure_graphics_pipeline_residency(keep: bool) {
 
 fn keep_graphics_pipelines() -> bool {
     KEEP_GRAPHICS_PIPELINES.get().copied().unwrap_or(false)
+}
+
+/// Sets the startup policy before any host pipelines are created: whether
+/// a normal launch queues only drawn/known pipelines and leaves the rest of
+/// the earlier runs' list to the title's creation or a first draw
+/// ([`listed`]). On when never called.
+pub fn configure_drawn_pipeline_prewarm(on: bool) {
+    if DRAWN_ONLY_ENABLED.set(on).is_ok() {
+        tracing::info!(preload_drawn_only = on, "pipelines: drawn-only prewarm");
+    }
 }
 
 struct SystemCommit {
@@ -1468,15 +1484,10 @@ fn in_world_load(hooked: bool, hold: bool, phases_done: bool, hold_ended_ms: u64
     hooked && !hold && !phases_done && hold_ended_ms != 0 && now_ms.saturating_sub(hold_ended_ms) < WORLD_LOAD_WINDOW_MS
 }
 
-/// The value of `LARP_PRELOAD_DRAWN_ONLY`: on only for `1`.
-fn parse_drawn_only(value: Option<&str>) -> bool {
-    value.is_some_and(|v| v.trim() == "1")
-}
-
 /// What keeps this launch from leaving unasked listed pipelines to their
 /// creation or first use: the reason, or `None`. `waits_for_all` is looked
-/// at last, when opt-in and every cheaper conflict is clear: it settles the
-/// existing wait mode that protects first uses.
+/// at last, when drawn-only prewarm is on and every cheaper conflict is
+/// clear: it settles the existing wait mode that protects first uses.
 fn drawn_only_conflict(
     preload: bool,
     keep_graphics: bool,
@@ -1509,9 +1520,9 @@ fn drawn_only_conflict(
 /// The drawn history a drawn-only listing leaves the other listed pipelines
 /// to their creation or first draw by, or `None` to queue every one. Called
 /// after `super::manifest::load`: a manifest being verified is a conflict.
-/// A reason is said once here, only when the switch is set.
+/// A reason is said once here, and only while drawn-only prewarm is on.
 fn drawn_only_listing() -> Option<&'static HashSet<String>> {
-    if !parse_drawn_only(std::env::var("LARP_PRELOAD_DRAWN_ONLY").ok().as_deref()) {
+    if !DRAWN_ONLY_ENABLED.get().copied().unwrap_or(true) {
         return None;
     }
     let no_history = "no drawn history was read: every listed pipeline is queued";
@@ -1527,7 +1538,7 @@ fn drawn_only_listing() -> Option<&'static HashSet<String>> {
     let Some(reason) = reason else { return Some(drawn_history()) };
     tracing::info!(
         reason,
-        "pipelines: LARP_PRELOAD_DRAWN_ONLY is set, but every listed pipeline is queued"
+        "pipelines: drawn-only prewarm is on, but every listed pipeline is queued"
     );
     None
 }
@@ -1563,7 +1574,8 @@ fn leaves_listed_to_first_draw(
 /// `LARP_QUAD_PREWARM=1` ([`quad_prewarm`]) adds the variant of every
 /// pipeline that can take the mask.
 ///
-/// `LARP_PRELOAD_DRAWN_ONLY=1` (opt-in, normal launches only) queues only
+/// Drawn-only prewarm (on by default for normal launches, off with
+/// `preload_drawn_only = off`/`LARP_PRELOAD_DRAWN_ONLY=0`) queues only
 /// historical compute pipelines, graphics pipelines draws asked for, and
 /// quad mask bases; the rest wait for the title to create them this run or
 /// for a first use, and one never used is never made. Every entry still
@@ -1587,9 +1599,9 @@ fn listed() {
         // does not read and key them again; only when both read whole.
         let read = super::blobs::dir().map(|dir| super::created::read_listed(dir, |pending| {
             let p = shared(pending);
-            // `LARP_PRELOAD_DRAWN_ONLY`: the rest wait for the title to
-            // create them this run or for a first use; one never used is
-            // never made.
+            // Drawn-only prewarm: the rest wait for the title to create
+            // them this run or for a first use; one never used is never
+            // made.
             let leaves = leaves_listed_to_first_draw(&p, drawn, &with_variant);
             if leaves {
                 deferred += 1;
@@ -3489,17 +3501,6 @@ mod tests {
         // The successor's own guard clears it.
         drop(Making::new(&taken.maker, worker_id(5)));
         assert_eq!(taken.maker.load(Ordering::Acquire), 0);
-    }
-
-    #[test]
-    fn drawn_only_is_on_only_for_one() {
-        assert!(!parse_drawn_only(None));
-        assert!(!parse_drawn_only(Some("")));
-        assert!(!parse_drawn_only(Some("0")));
-        assert!(!parse_drawn_only(Some("true")));
-        assert!(!parse_drawn_only(Some("11")));
-        assert!(parse_drawn_only(Some("1")));
-        assert!(parse_drawn_only(Some(" 1 ")));
     }
 
     #[test]

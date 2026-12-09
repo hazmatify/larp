@@ -4,11 +4,14 @@
 //! the title's (none, or one to five: 2x to 6x) and by which
 //! generator are asked for at any time ([`ask`], [`ask_generator`], from the
 //! layer's settings: at the start and from its menu), within what the
-//! generator offers ([`offered`]: DLSS up to five, FSR one); off until
-//! asked. Unless one is named, DLSS generates where NGX offers frame
-//! generation, else FSR where AMD's runtime does. Either generator works
-//! with either of the layer's upscalers: both answer the title's upscaler
-//! dispatch, which gives frame generation its inputs.
+//! generator offers ([`offered`]: DLSS up to five, FSR one). Left at
+//! default, one picture (2x) is generated to each of the title's frames
+//! only while its configured interval is a 30 FPS cap, and none otherwise.
+//! Unless one is named, FSR generates where AMD's runtime offers frame
+//! generation, else MVFG (the layer's own) where it can; DLSS generates
+//! only when named. Each generator works with either of the layer's
+//! upscalers: both answer the title's upscaler dispatch, which gives frame
+//! generation its inputs.
 //!
 //! DittoSR's generator ([`Generator::Ditto`]) is the FSR path
 //! ([`crate::fsrfg`]) on DittoSR's runtime ([`crate::ffx::Library::Ditto`]),
@@ -176,8 +179,13 @@ impl Generator {
     }
 }
 
-/// The count last given to [`ask`].
-static ASKED: AtomicU32 = AtomicU32::new(0);
+/// The count last given to [`ask`]: 0 off, 1 to [`MOST_GENERATED`] explicit,
+/// or [`ASKED_AUTO`] when the default asks for 2x only at a 30 FPS cap.
+static ASKED: AtomicU32 = AtomicU32::new(ASKED_AUTO);
+
+/// [`ASKED`]'s value for the default: no explicit count, resolved from the
+/// title's frame interval ([`asked`]).
+const ASKED_AUTO: u32 = u32::MAX;
 
 /// The generator last given to [`ask_generator`]: 1 DLSS, 2 FSR, 3 MVFG,
 /// 4 DittoSR, 0 the default.
@@ -222,16 +230,28 @@ fn offered_by(generator: Generator) -> Result<u32, String> {
     })
 }
 
-/// The generator [`ask_generator`] named; unless it named one, DLSS where it
-/// can generate, else FSR where it can.
+/// The generator [`ask_generator`] named; unless it named one, FSR where it
+/// can generate, else the layer's own MVFG where it can. The default never
+/// falls silently to DLSS; an explicit DLSS ask is kept.
 fn chosen() -> Generator {
     match ASKED_GENERATOR.load(Relaxed) {
         1 => Generator::Dlss,
         2 => Generator::Fsr,
         3 => Generator::Mvfg,
         4 => Generator::Ditto,
-        _ if !can(Generator::Dlss) && can(Generator::Fsr) => Generator::Fsr,
-        _ => Generator::Dlss,
+        _ => default_generator(can(Generator::Fsr), can(Generator::Mvfg)),
+    }
+}
+
+/// The default generator: FSR where it can, else MVFG where it can, else
+/// FSR so [`offered`] names both as unavailable rather than picking DLSS.
+fn default_generator(fsr: bool, mvfg: bool) -> Generator {
+    if fsr {
+        Generator::Fsr
+    } else if mvfg {
+        Generator::Mvfg
+    } else {
+        Generator::Fsr
     }
 }
 
@@ -245,23 +265,26 @@ pub fn offered() -> Result<(Generator, u32), String> {
     offered_by(generator).map(|most| (generator, most)).map_err(|why| {
         if ASKED_GENERATOR.load(Relaxed) == 0 {
             let fsr = offered_by(Generator::Fsr).err().unwrap_or_default();
-            format!("DLSS: {why}; FSR: {fsr}")
+            let mvfg = offered_by(Generator::Mvfg).err().unwrap_or_default();
+            format!("FSR: {fsr}; MVFG: {mvfg}")
         } else {
             format!("{}: {why}", generator.name())
         }
     })
 }
 
-/// Asks for `count` frames generated to each of the title's (0: off), from
-/// any thread at any time; taken at the title's next present. What will be
-/// generated: `count` within what [`offered`] says, 0 where it offers none.
-pub fn ask(count: u32) -> u32 {
-    ASKED.store(count.min(MOST_GENERATED), Relaxed);
+/// Asks for `count` frames generated to each of the title's (0: off), or
+/// `None` for the default: 2x only while the title's configured frame
+/// interval is a 30 FPS cap. From any thread at any time; taken at the
+/// title's next present. What will be generated: the count within what
+/// [`offered`] says, 0 where it offers none.
+pub fn ask(count: Option<u32>) -> u32 {
+    ASKED.store(count.map_or(ASKED_AUTO, |n| n.min(MOST_GENERATED)), Relaxed);
     wanted().1
 }
 
 /// Asks for a generator (1 DLSS, 2 FSR, 3 MVFG, 4 DittoSR; `None`: the
-/// default, DLSS where it can generate, else FSR), from any thread at any
+/// default, FSR where it can generate, else MVFG), from any thread at any
 /// time; taken at the title's next present.
 pub fn ask_generator(which: Option<u32>) {
     ASKED_GENERATOR.store(
@@ -325,17 +348,33 @@ fn fsr_version() -> String {
     })
 }
 
-/// What was asked for.
+/// What was asked for: the explicit count, or for the default one generated
+/// to each of the title's frames only while its configured interval is a
+/// 30 FPS cap ([`crate::frame::at_30_fps_cap`]).
 fn asked() -> u32 {
-    ASKED.load(Relaxed)
+    resolve_asked(ASKED.load(Relaxed), crate::frame::at_30_fps_cap())
+}
+
+fn resolve_asked(asked: u32, at_30_fps_cap: bool) -> u32 {
+    if asked == ASKED_AUTO {
+        u32::from(at_30_fps_cap)
+    } else {
+        asked.min(MOST_GENERATED)
+    }
 }
 
 /// The generator asked for, and the count asked for within what it offers.
+/// Called at every present: with nothing asked, or a generator that cannot
+/// generate, no reason is built here; [`offered`] keeps the diagnostics.
 fn wanted() -> (Generator, u32) {
     let generator = chosen();
+    let asked = asked();
+    if asked == 0 || !can(generator) {
+        return (generator, 0);
+    }
     match offered_by(generator) {
-        Ok(most) if can(generator) => (generator, asked().min(most)),
-        _ => (generator, 0),
+        Ok(most) => (generator, asked.min(most)),
+        Err(_) => (generator, 0),
     }
 }
 
@@ -409,13 +448,20 @@ pub fn prepare() -> Vec<String> {
         });
     }
     let ((generator, start), asked) = (wanted(), asked());
+    let auto = ASKED.load(Relaxed) == ASKED_AUTO;
     let name = generator.name();
     lines.push(format!(
         "frame generation {}; changed in the layer's menu, made at the first present it is on for",
-        match start {
-            0 => "off at the start".to_owned(),
-            n if n < asked => format!("by {name} at the start, {n} generated to each frame ({}x; asked {}x)", n + 1, asked + 1),
-            n => format!("by {name} at the start, {n} generated to each frame ({}x)", n + 1),
+        match (auto, start) {
+            // The title's interval is not known yet: the default is 2x at
+            // a 30 FPS cap, not off for the run.
+            (true, 0) =>
+                "automatic: 2x while the title's frame interval is a 30 FPS cap, off otherwise".to_owned(),
+            (true, n) => format!("automatic at a 30 FPS cap: by {name}, {n} generated to each frame ({}x)", n + 1),
+            (false, 0) => "off at the start".to_owned(),
+            (false, n) if n < asked =>
+                format!("by {name} at the start, {n} generated to each frame ({}x; asked {}x)", n + 1, asked + 1),
+            (false, n) => format!("by {name} at the start, {n} generated to each frame ({}x)", n + 1),
         },
     ));
     lines
@@ -2754,5 +2800,31 @@ mod card_time_tests {
         assert_eq!(ran_in_order(sent.into_iter(), 6), [2, 4, 0]);
         assert_eq!(ran_in_order(sent.into_iter(), 7), [2, 4, 0, 3]);
         assert_eq!(ran_in_order(sent.into_iter(), 2), [0usize; 0]);
+    }
+}
+
+#[cfg(test)]
+mod default_policy_tests {
+    use super::{ASKED_AUTO, Generator, MOST_GENERATED, default_generator, resolve_asked};
+
+    #[test]
+    fn the_default_generator_is_fsr_then_mvfg_never_dlss() {
+        assert_eq!(default_generator(true, true), Generator::Fsr);
+        assert_eq!(default_generator(true, false), Generator::Fsr);
+        assert_eq!(default_generator(false, true), Generator::Mvfg);
+        // Neither can generate: FSR so the diagnostic names both, not DLSS.
+        assert_eq!(default_generator(false, false), Generator::Fsr);
+    }
+
+    #[test]
+    fn the_default_frame_generation_is_2x_only_at_a_30_fps_cap() {
+        assert_eq!(resolve_asked(ASKED_AUTO, false), 0);
+        assert_eq!(resolve_asked(ASKED_AUTO, true), 1);
+        // Explicit values win at any cap, including off.
+        assert_eq!(resolve_asked(0, true), 0);
+        assert_eq!(resolve_asked(2, true), 2);
+        assert_eq!(resolve_asked(3, false), 3);
+        // `ask` clamps explicit counts; resolved ones stay in range.
+        assert_eq!(resolve_asked(MOST_GENERATED + 1, true), MOST_GENERATED);
     }
 }

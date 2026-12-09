@@ -206,7 +206,7 @@
         "menu.choice.ultra": "超高",
         "menu.choice.ultra_performance": "超級效能",
         "menu.choice.ultra_quality": "超高畫質",
-        "menu.default.dlss_or_fsr": "支援則用 DLSS，否則用 FSR",
+        "menu.default.frame_generation_30": "30 FPS 時 2x",
         "menu.effect.env": "由環境變數 {0}={1} 固定，設定檔中的值不會生效。",
         "menu.effect.now": "立即生效。",
         "menu.effect.reset": "立即生效：遊戲將重建算圖器資源。",
@@ -494,6 +494,7 @@
         "status.sharpen_title_unsupported": "遊戲內建超分不支援銳化。",
         "status.taken_next_start": "將在下次啟動時生效。",
         "status.texture_drop_inactive": "未生效：目前版本未接管遊戲的紋理分級選擇",
+        "status.title_upscaler_answers": "改由遊戲內建的超分處理。",
         "status.upscaler_missing": "{0} 不可用：{1}。",
         "status.waits_frame_reset": "等待遊戲幀重置。"
     }

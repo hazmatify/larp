@@ -150,15 +150,27 @@ fn upscaler_of(taken: u64) -> u32 {
     (taken >> UPSCALER_SHIFT) as u32
 }
 
-/// The upscaler asked for, as it can answer: the default is DLSS where it
-/// is ready, else FSR where it is, else the title's own; one asked that is
+/// The upscaler asked for, as it can answer: the default is FSR where it
+/// is ready, else the title's own (never DLSS silently); one asked that is
 /// not ready leaves the title's own ([`status`] says why).
 fn asked_upscaler() -> u32 {
-    match ASKED_UPSCALER.load(Relaxed) {
-        DEFAULT => [DLSS, FSR].into_iter().find(|&u| ready(u)).unwrap_or(OWN),
+    resolve_upscaler(ASKED_UPSCALER.load(Relaxed), ready)
+}
+
+/// [`asked_upscaler`] for an ask and what can answer: the default is FSR
+/// where ready, else the title's own; an explicit ask that is ready is
+/// unchanged, and one that is not leaves the title's own.
+fn resolve_upscaler(asked: u32, ready: impl Fn(u32) -> bool) -> u32 {
+    match asked {
+        DEFAULT => default_upscaler(ready(FSR)),
         u if ready(u) => u,
         _ => OWN,
     }
+}
+
+/// The default upscaler: FSR where it can answer, else the title's own.
+fn default_upscaler(fsr_ready: bool) -> u32 {
+    if fsr_ready { FSR } else { OWN }
 }
 
 fn asked_for() -> u64 {
@@ -219,12 +231,19 @@ pub fn status() -> String {
     }
     let mut said = Vec::new();
     let asked = ASKED_UPSCALER.load(Relaxed);
-    if matches!(asked, DLSS | FSR | DITTO) && !ready(asked) {
-        let why = MISSING[asked as usize - 1]
+    // The default asks FSR, else the title's own: when FSR is not ready,
+    // name it and say the title's own path answers, rather than leaving the
+    // menu's default caption to imply FSR is active.
+    let checked = if asked == DEFAULT { FSR } else { asked };
+    if matches!(checked, DLSS | FSR | DITTO) && !ready(checked) {
+        let why = MISSING[checked as usize - 1]
             .get()
             .map(String::as_str)
             .unwrap_or_else(|| larp_core::i18n::text("status.not_readied"));
-        said.push(larp_core::i18n::format("status.upscaler_missing", &[&name(asked), &why]));
+        said.push(larp_core::i18n::format("status.upscaler_missing", &[&name(checked), &why]));
+        if asked == DEFAULT {
+            said.push(larp_core::i18n::text("status.title_upscaler_answers").to_owned());
+        }
     }
     match TAKEN.load(Relaxed) {
         taken if taken != NOT_TAKEN && taken != asked_for() => {
@@ -1801,7 +1820,10 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
 
 #[cfg(test)]
 mod tests {
-    use super::{History, parse_negate_jitter, parse_preset};
+    use super::{
+        DEFAULT, DITTO, DLSS, History, OWN, FSR, default_upscaler, parse_negate_jitter, parse_preset,
+        resolve_upscaler,
+    };
 
     const NGX_SUCCESS: u32 = 1;
     const NGX_FAIL: u32 = 0xBAD0_0000;
@@ -1858,6 +1880,18 @@ mod tests {
         assert!(history.skipped(3));
         history.evaluated(3, NGX_FAIL);
         assert!(!history.skipped(4));
+    }
+
+    #[test]
+    fn the_default_upscaler_is_fsr_or_the_titles_own_never_dlss() {
+        assert_eq!(default_upscaler(true), FSR);
+        assert_eq!(default_upscaler(false), OWN);
+        assert_eq!(resolve_upscaler(DEFAULT, |u| u == FSR), FSR);
+        assert_eq!(resolve_upscaler(DEFAULT, |_| false), OWN);
+        // An explicit ask is unchanged; the default alone has this order.
+        assert_eq!(resolve_upscaler(DLSS, |_| true), DLSS);
+        assert_eq!(resolve_upscaler(DITTO, |_| true), DITTO);
+        assert_eq!(resolve_upscaler(FSR, |_| false), OWN);
     }
 
     #[test]

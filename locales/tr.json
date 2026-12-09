@@ -204,7 +204,7 @@
         "menu.choice.ultra": "ultra",
         "menu.choice.ultra_performance": "ultra performans",
         "menu.choice.ultra_quality": "ultra kalite",
-        "menu.default.dlss_or_fsr": "Destekleniyorsa DLSS, yoksa FSR",
+        "menu.default.frame_generation_30": "30 FPS'te 2x",
         "menu.effect.env": "Ortamda {0}={1} ile sabitlendi; dosyadaki değer kullanılmaz.",
         "menu.effect.now": "Hemen etkili olur.",
         "menu.effect.reset": "Hemen etkili olur: oyun işleyici kaynaklarını yeniden oluşturur.",
@@ -492,6 +492,7 @@
         "status.sharpen_title_unsupported": "Oyunun kendi ölçekleyicisi keskinleştirilmez.",
         "status.taken_next_start": "Sonraki başlatmada uygulanır.",
         "status.texture_drop_inactive": "etkin değil: bu sürümde oyunun doku seviye seçimi devralınmadı",
+        "status.title_upscaler_answers": "Oyunun kendi ölçekleyicisi devreye girer.",
         "status.upscaler_missing": "{0} kullanılamıyor: {1}.",
         "status.waits_frame_reset": "Oyunun kare sıfırlaması bekleniyor."
     }

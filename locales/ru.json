@@ -201,7 +201,7 @@
     "menu.choice.ultra": "ультра",
     "menu.choice.ultra_performance": "ультра произв.",
     "menu.choice.ultra_quality": "ультра кач.",
-    "menu.default.dlss_or_fsr": "DLSS на NVIDIA, иначе FSR",
+    "menu.default.frame_generation_30": "2x при 30 FPS",
     "menu.effect.env": "Задано переменной {0}={1}; значение из файла не используется.",
     "menu.effect.now": "Применяется сразу.",
     "menu.effect.reset": "Применяется сразу: игра пересоздаёт ресурсы рендера.",
@@ -489,6 +489,7 @@
     "status.sharpen_title_unsupported": "Родной апскейлер игры не поддерживает резкость.",
     "status.taken_next_start": "Применится при следующем запуске.",
     "status.texture_drop_inactive": "не действует: выбор уровня текстур игры не совпал в этом билде",
+    "status.title_upscaler_answers": "Работает собственный апскейлер игры.",
     "status.upscaler_missing": "{0} не найден: {1}.",
     "status.waits_frame_reset": "Ожидает сброса кадра игрой."
   }

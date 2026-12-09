@@ -71,10 +71,22 @@ Since **v1.1.8 (#852)**, `larp.exe` automatically prefers high-performance hardw
 
 | GPU VRAM | Recommended Launcher | Recommended `options.ini` | Recommended `F10` Menu Settings |
 |---|---|---|---|
-| **16–32 GB** (RTX 4080/4090/5070 Ti/5080/5090, RX 7900/9070 XT) | `series-x.cmd` | `stream_budget = default` | DLSS/FSR Quality, Frame Gen 2x–4x, Reflex On |
-| **12 GB** (RTX 3060 12GB, 4070, 5070, RX 6700 XT / 9060 XT) | `series-s.cmd` *(or `series-x.cmd` w/ budget)* | `stream_budget = 3000` (if Series X) | DLSS/FSR Quality or Balanced, Frame Gen 2x |
-| **8–10 GB** (RTX 3070, 3070 Ti, 3080 10GB, 4060 Ti 8GB) | **`series-s.cmd`** | `stream_budget = 2500` (8 GB cards: auto ≈2500 if unset) | DLSS Quality or Balanced, Frame Gen 2x, Texture Detail Default/-1 |
-| **6 GB** (RTX 2060, 3060 Laptop, 4050 Laptop — *tight!*) | **`series-s.cmd`** | `stream_budget = 1500` | DLSS Performance, Texture Detail -2, close browsers/overlays |
+| **16–32 GB** (RTX 4080/4090/5070 Ti/5080/5090, RX 7900/9070 XT) | `series-x.cmd` | `stream_budget = default` | FSR Quality (DLSS optional), Frame Gen default (2x at 30) or 2x–4x, Reflex On |
+| **12 GB** (RTX 3060 12GB, 4070, 5070, RX 6700 XT / 9060 XT) | `series-s.cmd` *(or `series-x.cmd` w/ budget)* | `stream_budget = 3000` (if Series X) | FSR Quality or Balanced, Frame Gen default (2x at 30) or 2x |
+| **8–10 GB** (RTX 3070, 3070 Ti, 3080 10GB, 4060 Ti 8GB) | **`series-s.cmd`** | `stream_budget = 2500` (8 GB cards: auto ≈2500 if unset) | FSR Quality or Balanced, Frame Gen default or 2x, Texture Detail Default/-1 |
+| **6 GB** (RTX 2060, 3060 Laptop, 4050 Laptop — *tight!*) | **`series-s.cmd`** | `stream_budget = 1500` | FSR Performance, Texture Detail -2, close browsers/overlays |
+
+> [!NOTE]
+> **Default upscaler and frame generation:** when `upscaler` is left at default,
+> FSR answers where it is there, else the title's own; DLSS is never picked
+> silently, and an explicit DLSS/FSR/DittoSR stays picked. `upscaler_mode` stays
+> at Performance (50%) unless you choose otherwise, including an explicit
+> Native. With `frame_generation = default`, one picture (2x) is generated only
+> while the configured frame cap is 30 FPS (29.97 included); explicit
+> `off`/`2x`–`6x` wins at any cap. The default generator is FSR where it can,
+> else the layer's own MVFG; Streamline/MFG are not needed for it. Performance
+> scale is the actual render-workload lever: at 1080p it renders about 960×544,
+> roughly 75% fewer internal pixels than native's 1920×1072.
 
 > [!NOTE]
 > **Do I always launch via `series-s.cmd` or `series-x.cmd`?**

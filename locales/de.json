@@ -207,7 +207,7 @@
         "menu.choice.ultra": "Ultra",
         "menu.choice.ultra_performance": "Ultra-Leistung",
         "menu.choice.ultra_quality": "Ultra Qualität",
-        "menu.default.dlss_or_fsr": "DLSS falls unterstützt, sonst FSR",
+        "menu.default.frame_generation_30": "2x bei 30 FPS",
         "menu.effect.env": "Durch {0}={1} in der Umgebung festgelegt; der Dateiwert wird ignoriert.",
         "menu.effect.now": "Wirkt sofort.",
         "menu.effect.reset": "Wirkt sofort: Der Titel erstellt die Renderer-Ressourcen neu.",
@@ -495,6 +495,7 @@
         "status.sharpen_title_unsupported": "Der eigene Upscaler des Titels wird nicht geschärft.",
         "status.taken_next_start": "Wird beim nächsten Start übernommen.",
         "status.texture_drop_inactive": "nicht aktiv: Stufenwahl des Titels in diesem Build nicht ersetzt",
+        "status.title_upscaler_answers": "Der eigene Upscaler des Spiels übernimmt.",
         "status.upscaler_missing": "{0} nicht verfügbar: {1}.",
         "status.waits_frame_reset": "Wartet auf Frame-Reset des Titels."
     }
