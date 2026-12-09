@@ -9,6 +9,12 @@
 //! (one run: 1,050 first uses in 19 minutes of driving, 809 made by
 //! title threads).
 //!
+//! `LARP_PRELOAD_DRAWN_ONLY=1` (opt-in, normal launches only) queues of
+//! that list only the compute pipelines, those a draw asked for, and the
+//! bases of quad mask variants a draw asked for: the rest are made if the
+//! title creates or first draws with them, and one never used is never
+//! made ([`listed`]).
+//!
 //! A draw or dispatch whose pipeline is still not made (a first run has no
 //! list, and the title creates its second batch 23 s before its world)
 //! asks for it ahead of the queue and waits ([`ready`]).
@@ -30,9 +36,9 @@
 //! made makes it itself, and a dispatch dropped meanwhile loses what later
 //! passes and frames read ([`Pending::lasting`]).
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use super::Shader;
@@ -463,19 +469,47 @@ fn refresh_drawn_commit_guard() {
     }
 }
 
-fn drawn_before(key: &str) -> bool {
-    static DRAWN: OnceLock<std::collections::HashSet<String>> = OnceLock::new();
-    DRAWN
-        .get_or_init(|| {
-            refresh_drawn_commit_guard();
-            let drawn = super::created::drawn();
+/// Whether `key` is one a title pipeline's key can be: 32 lower-case hex
+/// digits (`key_of_described`). A torn or foreign line of the drawn file is
+/// not a drawn pipeline.
+fn is_pipeline_key(key: &str) -> bool {
+    key.len() == 32 && key.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// `keys` without the records that cannot be a title pipeline's key. A
+/// drawn file with no valid key is as absent: no history.
+fn drawn_keys(mut keys: HashSet<String>) -> HashSet<String> {
+    keys.retain(|key| is_pipeline_key(key));
+    keys
+}
+
+/// The graphics pipelines draws asked for in earlier runs
+/// (`super::created::drawn`, [`drawn_keys`]), read once: kept resident once
+/// made ([`drawn_before`]), and the only graphics pipelines a drawn-only
+/// listing schedules besides the bases of quad mask variants a draw asked
+/// for ([`listed`]).
+fn drawn_history() -> &'static HashSet<String> {
+    static DRAWN: LazyLock<HashSet<String>> = LazyLock::new(|| {
+        // The 4 GiB commit floor is sampled with the history, whichever of
+        // the two reads it first.
+        refresh_drawn_commit_guard();
+        let drawn = drawn_keys(super::created::drawn());
+        // Said only when these are actually kept: the history is also read
+        // to decide what a drawn-only listing leaves to its first draw,
+        // which keeps nothing.
+        if keep_drawn_pipelines_enabled() {
             tracing::info!(
                 count = drawn.len(),
                 "pipelines: graphics pipelines draws asked for in earlier runs are kept resident (LARP_KEEP_DRAWN_PIPELINES=0 to disable)"
             );
-            drawn
-        })
-        .contains(key)
+        }
+        drawn
+    });
+    &DRAWN
+}
+
+fn drawn_before(key: &str) -> bool {
+    drawn_history().contains(key)
 }
 
 /// The host pipeline [`Pending::make`] ends with for a pipeline, or `None`
@@ -1434,6 +1468,87 @@ fn in_world_load(hooked: bool, hold: bool, phases_done: bool, hold_ended_ms: u64
     hooked && !hold && !phases_done && hold_ended_ms != 0 && now_ms.saturating_sub(hold_ended_ms) < WORLD_LOAD_WINDOW_MS
 }
 
+/// The value of `LARP_PRELOAD_DRAWN_ONLY`: on only for `1`.
+fn parse_drawn_only(value: Option<&str>) -> bool {
+    value.is_some_and(|v| v.trim() == "1")
+}
+
+/// What keeps this launch from leaving unasked listed pipelines to their
+/// creation or first use: the reason, or `None`. `waits_for_all` is looked
+/// at last, when opt-in and every cheaper conflict is clear: it settles the
+/// existing wait mode that protects first uses.
+fn drawn_only_conflict(
+    preload: bool,
+    keep_graphics: bool,
+    quad_prewarm: bool,
+    manifest_verify: bool,
+    wait_budget: bool,
+    waits_for_all: impl FnOnce() -> bool,
+) -> Option<&'static str> {
+    if preload {
+        return Some("a preload run (LARP_PRELOAD) leaves before any input");
+    }
+    if keep_graphics {
+        return Some("graphics pipelines are kept resident (LARP_KEEP_GRAPHICS_PIPELINES)");
+    }
+    if quad_prewarm {
+        return Some("quad mask variants of every pipeline are prewarmed (LARP_QUAD_PREWARM)");
+    }
+    if manifest_verify {
+        return Some("the warm manifest verifies every entry (LARP_WARM_MANIFEST=verify)");
+    }
+    if wait_budget {
+        return Some("a per-frame pipeline wait budget is set (LARP_PIPELINE_WAIT_MS)");
+    }
+    if !waits_for_all() {
+        return Some("draws do not wait for every pipeline (the title's watchdog is not fed)");
+    }
+    None
+}
+
+/// The drawn history a drawn-only listing leaves the other listed pipelines
+/// to their creation or first draw by, or `None` to queue every one. Called
+/// after `super::manifest::load`: a manifest being verified is a conflict.
+/// A reason is said once here, only when the switch is set.
+fn drawn_only_listing() -> Option<&'static HashSet<String>> {
+    if !parse_drawn_only(std::env::var("LARP_PRELOAD_DRAWN_ONLY").ok().as_deref()) {
+        return None;
+    }
+    let no_history = "no drawn history was read: every listed pipeline is queued";
+    let reason = drawn_only_conflict(
+        preload_asked(std::env::var("LARP_PRELOAD").ok().as_deref()),
+        keep_graphics_pipelines(),
+        quad_prewarm(),
+        super::manifest::mode() == super::manifest::Mode::Verify,
+        pipeline_wait_budget().is_some(),
+        waits_for_all,
+    )
+    .or_else(|| drawn_history().is_empty().then_some(no_history));
+    let Some(reason) = reason else { return Some(drawn_history()) };
+    tracing::info!(
+        reason,
+        "pipelines: LARP_PRELOAD_DRAWN_ONLY is set, but every listed pipeline is queued"
+    );
+    None
+}
+
+/// Whether listed pipeline `p` is left to the title's creation of it this
+/// run or to a draw: a historical graphics pipeline no draw asked for, not
+/// a quad mask variant's base, and not made, queued or released already.
+fn leaves_listed_to_first_draw(
+    p: &Pending,
+    drawn: Option<&HashSet<String>>,
+    quads: &HashSet<String>,
+) -> bool {
+    drawn.is_some_and(|drawn| {
+        !p.computes()
+            && !p.warmed.load(Ordering::Relaxed)
+            && p.queue_state.load(Ordering::Relaxed) == NOT_QUEUED
+            && !drawn.contains(p.key())
+            && !quads.contains(p.key())
+    })
+}
+
 /// Queues every pipeline the list of earlier runs names
 /// (`super::created`), on a thread of its own, and starts the progress
 /// ([`progress`]). The title creates its first pipelines in its first
@@ -1447,6 +1562,16 @@ fn in_world_load(hooked: bool, hold: bool, phases_done: bool, hold_ended_ms: u64
 /// variant is handled by [`ready`], including its usual cache lookup.
 /// `LARP_QUAD_PREWARM=1` ([`quad_prewarm`]) adds the variant of every
 /// pipeline that can take the mask.
+///
+/// `LARP_PRELOAD_DRAWN_ONLY=1` (opt-in, normal launches only) queues only
+/// historical compute pipelines, graphics pipelines draws asked for, and
+/// quad mask bases; the rest wait for the title to create them this run or
+/// for a first use, and one never used is never made. Every entry still
+/// goes through [`shared`], keeps its list key, and still queues on
+/// creation ([`created`]) or asks ahead ([`ready`]). Preload runs, kept
+/// graphics pipelines, quad prewarming, a verifying manifest, a wait budget
+/// and a build whose watchdog is not fed queue every one
+/// ([`drawn_only_listing`]).
 fn listed() {
     HOLD.store(true, Ordering::Relaxed);
     let spawned = std::thread::Builder::new().name("larp-pipelines-listed".into()).spawn(|| {
@@ -1454,15 +1579,24 @@ fn listed() {
         // Before any listed pipeline is queued: those it names are then
         // passed over undescribed (`Pending::make`).
         super::manifest::load();
+        let drawn = drawn_only_listing();
         let with_variant = super::created::quads();
-        let [mut queued, mut variants] = [0u64; 2];
+        let [mut queued, mut deferred, mut variants] = [0u64; 3];
         // What is read here is also what the first save of the list needs
         // of the files (`super::created::seed`), so that the blobs' writer
         // does not read and key them again; only when both read whole.
         let read = super::blobs::dir().map(|dir| super::created::read_listed(dir, |pending| {
             let p = shared(pending);
-            queue(&p);
-            queued += 1;
+            // `LARP_PRELOAD_DRAWN_ONLY`: the rest wait for the title to
+            // create them this run or for a first use; one never used is
+            // never made.
+            let leaves = leaves_listed_to_first_draw(&p, drawn, &with_variant);
+            if leaves {
+                deferred += 1;
+            } else {
+                queue(&p);
+                queued += 1;
+            }
             // `LARP_QUAD_PREWARM=1`: also every pipeline that can take the
             // quad sample mask (the title's dithered fade-in), not only those
             // an earlier run's draw asked a variant of. An unseen variant is
@@ -1497,8 +1631,9 @@ fn listed() {
             None => 0,
         };
         tracing::info!(
-            listed = queued + without_shader,
+            listed = queued + deferred + without_shader,
             queued,
+            deferred_graphics = deferred,
             quad_mask_variants = variants,
             without_a_stored_shader = without_shader,
             ms = began.elapsed().as_millis() as u64,
@@ -3354,6 +3489,115 @@ mod tests {
         // The successor's own guard clears it.
         drop(Making::new(&taken.maker, worker_id(5)));
         assert_eq!(taken.maker.load(Ordering::Acquire), 0);
+    }
+
+    #[test]
+    fn drawn_only_is_on_only_for_one() {
+        assert!(!parse_drawn_only(None));
+        assert!(!parse_drawn_only(Some("")));
+        assert!(!parse_drawn_only(Some("0")));
+        assert!(!parse_drawn_only(Some("true")));
+        assert!(!parse_drawn_only(Some("11")));
+        assert!(parse_drawn_only(Some("1")));
+        assert!(parse_drawn_only(Some(" 1 ")));
+    }
+
+    #[test]
+    fn drawn_only_yields_to_the_modes_it_would_undo() {
+        assert_eq!(drawn_only_conflict(false, false, false, false, false, || true), None);
+        for (preload, keep_graphics, quad_prewarm, manifest_verify, wait_budget) in [
+            (true, false, false, false, false),
+            (false, true, false, false, false),
+            (false, false, true, false, false),
+            (false, false, false, true, false),
+            (false, false, false, false, true),
+        ] {
+            let reason = drawn_only_conflict(
+                preload,
+                keep_graphics,
+                quad_prewarm,
+                manifest_verify,
+                wait_budget,
+                || panic!("the wait mode is looked at only after the cheaper conflicts clear"),
+            );
+            assert!(
+                reason.is_some(),
+                "{preload} {keep_graphics} {quad_prewarm} {manifest_verify} {wait_budget}"
+            );
+        }
+        // The wait mode protects first uses and is looked at last: a launch
+        // whose watchdog is not fed queues every listed pipeline.
+        assert!(drawn_only_conflict(false, false, false, false, false, || false).is_some());
+    }
+
+    #[test]
+    fn drawn_history_ignores_records_that_cannot_be_a_pipeline_key() {
+        let keys = HashSet::from([
+            "0123456789abcdef0123456789abcdef".to_owned(),
+            // Not lower-case: `key_of` writes lower-case hex.
+            "0123456789ABCDEF0123456789ABCDEF".to_owned(),
+            // A torn last line.
+            "0123456789abcdef0123456789abcde".to_owned(),
+            String::new(),
+            "not a key".to_owned(),
+        ]);
+        let drawn = drawn_keys(keys);
+        assert_eq!(drawn.len(), 1);
+        assert!(drawn.contains("0123456789abcdef0123456789abcdef"));
+        // No valid key is no history: every listed pipeline is queued.
+        assert!(drawn_keys(HashSet::new()).is_empty());
+    }
+
+    #[test]
+    fn drawn_only_without_a_drawn_history_queues_everything() {
+        let p = pending("pixel", "unseen");
+        assert!(!leaves_listed_to_first_draw(&p, None, &HashSet::new()));
+    }
+
+    #[test]
+    fn drawn_only_leaves_only_unasked_unqueued_graphics_pipelines() {
+        let unseen = pending("pixel", "unseen");
+        let asked = pending("pixel", "asked");
+        let quad = pending("pixel", "quad");
+        let compute = pending("compute", "compute");
+        let drawn = HashSet::from([asked.key().to_owned()]);
+        let quads = HashSet::from([quad.key().to_owned()]);
+
+        assert!(leaves_listed_to_first_draw(&unseen, Some(&drawn), &quads));
+        // Previously drawn, a quad mask base, or compute: queued.
+        assert!(!leaves_listed_to_first_draw(&asked, Some(&drawn), &quads));
+        assert!(!leaves_listed_to_first_draw(&quad, Some(&drawn), &quads));
+        assert!(!leaves_listed_to_first_draw(&compute, Some(&drawn), &quads));
+        // The title created and queued it this run, or made and released it.
+        unseen.queue_state.store(QUEUED, Ordering::Relaxed);
+        assert!(!leaves_listed_to_first_draw(&unseen, Some(&drawn), &quads));
+        unseen.queue_state.store(NOT_QUEUED, Ordering::Relaxed);
+        unseen.warmed.store(true, Ordering::Relaxed);
+        assert!(!leaves_listed_to_first_draw(&unseen, Some(&drawn), &quads));
+    }
+
+    #[test]
+    fn a_deferred_listed_pipeline_is_queued_by_creation_and_asked_ahead() {
+        let p = pending("pixel", "deferred");
+        let (drawn, quads) = (HashSet::new(), HashSet::new());
+        assert!(leaves_listed_to_first_draw(&p, Some(&drawn), &quads));
+        assert_eq!(p.queue_state.load(Ordering::Relaxed), NOT_QUEUED);
+        let mut queue = Queue::new();
+        // The title creates it this run: queued as any creation.
+        assert_eq!(queue.push(&p, QUEUED), Some(true));
+        assert!(!leaves_listed_to_first_draw(&p, Some(&drawn), &quads));
+        // Its first draw asks for it ahead of the queued.
+        assert_eq!(queue.push(&p, REQUESTED), Some(false));
+        assert_eq!(drained(&mut queue), ["deferred"]);
+    }
+
+    #[test]
+    fn a_first_draw_asks_for_a_deferred_pipeline_directly() {
+        let p = pending("pixel", "asked");
+        let mut queue = Queue::new();
+        assert_eq!(queue.push(&p, REQUESTED), Some(true));
+        assert!(!leaves_listed_to_first_draw(&p, Some(&HashSet::new()), &HashSet::new()));
+        assert!(Arc::ptr_eq(&queue.pop(0).unwrap(), &p));
     }
 }
 

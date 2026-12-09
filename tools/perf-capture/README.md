@@ -104,6 +104,20 @@ the prewarm and normal runs: the package's `series-s.cmd` / `series-x.cmd`
 launchers clear inherited `LARP_*` variables, so a `LARP_PRELOAD=1` set in the
 parent shell would not reach `larp.exe` through them.
 
+- **Drawn-only listing A/B:** start each run from equivalent cache state
+  (restore the same test-cache snapshot to the same path: the warm manifest's
+  identity includes the path), with the same gameplay settings and the same
+  direct `larp.exe run ... --console series-s` command: once with
+  `LARP_PRELOAD_DRAWN_ONLY=1` and once without. Compare the time to
+  `pipelines: every queued one is made, the title gets its input`, the
+  `pipelines: those of the title's creations in earlier runs are queued` line
+  (`queued`, `deferred_graphics`, `ms`), and first-drive p99 / worst hitch after
+  input. A deferred pipeline is made when the title creates it (possibly sooner)
+  or first draws with it; one never used is never made. No registry or driver
+  tweaks. The switch is ignored when `LARP_PRELOAD=1` preloads all. Keep it
+  opt-in unless both NVIDIA and AMD A/Bs show a shorter hold with no first-drive
+  p99/hitch or fidelity regression.
+
 The CPU report keeps the compile causes distinct: `shader translation`,
 `pipeline: create` (driver create), `pipeline: load` (driver blob load),
 `pipeline blob: ...` (cache retrieval/IO), `pipeline: wait ...` and
